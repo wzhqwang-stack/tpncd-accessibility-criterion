@@ -1,0 +1,14 @@
+﻿__pycache__/
+*.py[cod]
+*.egg-info/
+Fig1.png
+Fig2.png
+Fig3.png
+Fig4.png
+Fig1.pdf
+Fig2.pdf
+Fig3.pdf
+Fig4.pdf
+.DS_Store
+Thumbs.db
+.venv/
