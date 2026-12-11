@@ -1,0 +1,18 @@
+﻿cff-version: 1.2.0
+message: "If you use this code or data, please cite the associated manuscript and this repository."
+title: "tpncd-accessibility-criterion: code and data for the manuscript 'An accessibility criterion for palmitoylation-gated death, and why existing proteomics cannot test it'"
+type: software
+authors:
+  - family-names: Wang
+    given-names: Zhiqiang
+    orcid: "https://orcid.org/0000-0001-9783-9766"
+    affiliation: "Department of General Surgery, Tongren Hospital, Shanghai Jiao Tong University School of Medicine, Shanghai, China"
+year: 2026
+license: MIT
+repository-code: "https://github.com/wzhqwang-stack/tpncd-accessibility-criterion"
+keywords:
+  - S-palmitoylation
+  - identifiability
+  - colorectal cancer
+  - proteomics
+  - TECR
