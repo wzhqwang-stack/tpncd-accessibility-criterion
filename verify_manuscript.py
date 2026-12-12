@@ -68,7 +68,7 @@ check('Pearson r (protein vs mRNA)', r, 0.050, TOL['r'])
 print(f'  ---- 配对样本数 n = {n}（论文 96）')
 check('SD of TECR protein (log2)', sd, 0.318, TOL['sd'])
 print(f'  ---- 蛋白样本数 N = {N}（论文 97）')
-# CSV 存 log2 中心化值；论文以倍数（x cohort median）报告，故取 2**
+# CSV 存 log2 中心化值；论文 §3.3 以矩阵原样倍数（reference channel=1）报告，故取 2**
 check('median TECR protein (x median)', 2 ** med, 1.09, TOL['median'])
 check('IQR lower (x median)', 2 ** q1, 0.98, TOL['iqr'])
 check('IQR upper (x median)', 2 ** q3, 1.24, TOL['iqr'])
@@ -132,6 +132,21 @@ if os.path.exists(D3C):
     c3 = [float(r['y']) for r in csv.DictReader(open(D3C, encoding='utf-8-sig')) if r['panel'] == '3c']
     if c3:
         check('discordance peak (%)', max(c3), 49.5, 1.5)
+
+
+# ---- 统计量与 Table 1 的自检（子脚本独立运行，返回码即结论）----
+import subprocess
+print('\n=== 附加脚本自检 ===')
+for _s in ('compute_stats_fig2.py', 'compute_table1.py'):
+    _p = os.path.join(HERE, 'code', _s)
+    if not os.path.exists(_p):
+        ok = False
+        print('  FAIL %-28s missing' % _s)
+        continue
+    _r = subprocess.run([sys.executable, _p], capture_output=True, text=True)
+    _good = (_r.returncode == 0)
+    ok = ok and _good
+    print('  %s %-28s exit %d' % ('OK  ' if _good else 'FAIL', _s, _r.returncode))
 
 print('\n' + ('PASS  — all headline numbers reproduced' if ok else 'FAIL  — see rows marked FAIL'))
 sys.exit(0 if ok else 1)
