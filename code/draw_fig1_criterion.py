@@ -24,8 +24,20 @@ CM = DPI / 2.54
 W = int(17.0 * CM)
 H = int(12.0 * CM)
 
-FONT = r'C:\Windows\Fonts\segoeui.ttf'
-FONTB = r'C:\Windows\Fonts\segoeuib.ttf'
+_FONT_CANDIDATES = (
+    (r'C:\Windows\Fonts\segoeui.ttf', r'C:\Windows\Fonts\segoeuib.ttf'),
+    ('/System/Library/Fonts/Supplemental/Arial.ttf', '/System/Library/Fonts/Supplemental/Arial Bold.ttf'),
+    ('/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf', '/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf'),
+)
+
+
+def _font_pair():
+    for reg, bold in _FONT_CANDIDATES:
+        if os.path.exists(reg) and os.path.exists(bold):
+            return reg, bold
+    return None, None
+
+FONT, FONTB = _font_pair()
 INK = (32, 38, 48)
 MUTE = (120, 130, 142)
 RULE = (228, 232, 238)
@@ -42,7 +54,38 @@ TIMES, MINUS, ARROW, GEQ = '\u00d7', '\u2212', '\u2192', '\u2265'
 
 
 def f(pt, bold=False):
-    return ImageFont.truetype(FONTB if bold else FONT, int(round(pt * DPI / 72)))
+    p = FONTB if bold else FONT
+    if p is None:
+        return ImageFont.load_default()
+    return ImageFont.truetype(p, int(round(pt * DPI / 72)))
+
+
+
+def _draw_hat(dr, bb, fill, lw):
+    """在文字 bbox 正上方居中画帽。
+
+    Pillow 无 raqm 时，组合符 U+0302 按零前进宽度画在基字右缘之外（外观=浮帽），
+    故不直接写 'T\\u0302'，改为自绘两段线段，位置由 bbox 决定。
+    """
+    cx = (bb[0] + bb[2]) / 2.0
+    w = max(4.0, float(bb[2] - bb[0]))
+    hw = w * 0.30
+    hh = hw * 0.95
+    top = bb[1] - hh - max(1.0, w * 0.05)
+    dr.line([(cx - hw, top + hh), (cx, top)], fill=fill, width=lw)
+    dr.line([(cx, top), (cx + hw, top + hh)], fill=fill, width=lw)
+
+
+def hat_text(d, x, y, pt, fill, bold=False):
+    """画 T 并在其正上方居中加自绘帽；返回宽度。"""
+    ft = f(pt, bold)
+    xi, yi = int(round(x)), int(round(y))
+    bb = d.d.textbbox((xi, yi), 'T', font=ft, anchor='ls')
+    if os.environ.get('FIGCHECK') and d.img is not None:
+        _TEXTBOXES.append(('T+HAT', bb))
+    d.d.text((xi, yi), 'T', font=ft, fill=fill, anchor='ls')
+    _draw_hat(d.d, bb, fill, max(1, int(round(pt * DPI / 72 * 0.09))))
+    return d.d.textlength('T', font=ft)
 
 
 def sub_text(d, x, y, base, subs, pt, fill, halo=None, pad=3):
@@ -223,8 +266,9 @@ def main():
            font=f(11, True), fill=INK)
     _x0s, _y0s = int(0.55 * CM), int(0.26 * CM) + 94
     _w = sub_text(d, _x0s, _y0s, 'A = ' + F0 + ' \u00b7 R', 'ceil', 7.2, MUTE)
-    _w += sub_text(d, _x0s + _w + 3, _y0s, '(' + RHO + ') \u00b7 ' + THAT + ' / ' + THETA
-                   + '     with     R', 'ceil', 7.2, MUTE)
+    _w += sub_text(d, _x0s + _w + 3, _y0s, '(' + RHO + ') \u00b7 ', '', 7.2, MUTE)
+    _w += hat_text(d, _x0s + _w + 3, _y0s, 7.2, MUTE)
+    _w += sub_text(d, _x0s + _w + 3, _y0s, ' / ' + THETA + '     with     R', 'ceil', 7.2, MUTE)
     sub_text(d, _x0s + _w + 3, _y0s,
              ' = (1+r)/(1+' + RHO + 'r),  r = 1/' + F0 + ' ' + MINUS + ' 1', '', 7.2, MUTE)
 
@@ -237,8 +281,12 @@ def main():
     top2 = int(6.72 * CM)
 
     def title(x, y, letter, text):
-        d.text((x, y), letter, font=f(10.5, True), fill=INK)
-        d.text((x + 33, y + 2), text, font=f(7.8, True), fill=INK)
+        """面板字母与标题：同一基线（原版字母底低 4px），间距按字母实宽恒定（原版 6–12px 跳动）"""
+        fl, ft = f(10.5, True), f(7.8, True)
+        base = y + ft.getmetrics()[0]
+        d.text((x, base), letter, font=fl, fill=INK, anchor='ls')
+        wl = d.d.textlength(letter, font=fl)
+        d.text((x + wl + 10, base), text, font=ft, fill=INK, anchor='ls')
 
     # ================= 1a 机制示意 =================
     px = L + lab
@@ -262,24 +310,27 @@ def main():
 
     xa = left[0] + bw + 10
     xb = right[0] - 10
-    ytop = left[1] + 12
+    ytop = left[1] + 20
     ybot = left[1] + bh - 12
     arrow(d, (xa, ytop), (xb, ytop), BLUE)
     arrow(d, (xb, ybot), (xa, ybot), AMBER)
-    d.text(((xa + xb) / 2, ytop - 30), 'write w (ZDHHC5/2)', font=f(6.0), fill=BLUE, anchor='ma')
-    d.text(((xa + xb) / 2, ybot + 10), 'erase e (ABHD10)', font=f(6.0), fill=AMBER, anchor='ma')
+    d.text(((xa + xb) / 2, ytop - 42), 'write w (ZDHHC5/2)', font=f(6.0), fill=BLUE, anchor='ma')
+    # 原 ybot+10 时标签墨迹距方框底仅 6px，下移 8px 使间隙 11px（与 write w 侧对称）
+    d.text(((xa + xb) / 2, ybot + 18), 'erase e (ABHD10)', font=f(6.0), fill=AMBER, anchor='ma')
 
     yy = ymid + bh // 2 + int(0.62 * CM)
     # 全部用 baseline 对齐，行距 34 px（最大字号 7.6 pt = 32 px，留 2 px 余量）
     sub_text(d, bx0 + 4, yy + 20, F0 + ' = w / (w + e)', '', 7.6, INK)
-    d.d.text((int(bx0 + 4), int(yy + 54)), 'erase blocked, residual ' + RHO + ':',
+    d.d.text((int(bx0 + 4), int(yy + 64)), 'erase blocked, residual ' + RHO + ':',
              font=f(6.4), fill=MUTE, anchor='ls')
     _wx = bx0 + 4
-    _wy = yy + 88
+    _wy = yy + 108
     _w1 = sub_text(d, _wx, _wy, 'f = R', 'ceil', 6.8, INK)
-    sub_text(d, _wx + _w1 + 2, _wy,
-             '(' + RHO + ') \u00b7 ' + F0 + ',   A = f \u00b7 ' + THAT + ' / ' + THETA, '', 6.8, INK)
-    d.d.text((int(bx0 + 4), int(yy + 124)), 'death if A ' + GEQ + ' 1',
+    _ph = '(' + RHO + ') \u00b7 ' + F0 + ',   A = f \u00b7 '
+    _wp = sub_text(d, _wx + _w1 + 2, _wy, _ph, '', 6.8, INK)
+    _wt = hat_text(d, _wx + _w1 + 2 + _wp, _wy, 6.8, INK)
+    sub_text(d, _wx + _w1 + 2 + _wp + _wt, _wy, ' / ' + THETA, '', 6.8, INK)
+    d.d.text((int(bx0 + 4), int(yy + 160)), 'death if A ' + GEQ + ' 1',
              font=f(7.4, True), fill=RED, anchor='ls')
 
     # ================= 1b A_F vs f0 =================
@@ -321,9 +372,11 @@ def main():
     for th, col, lw in ((0.4, (186, 198, 212), 1.6), (0.5, BLUE, 2.4), (0.6, (120, 140, 168), 1.6)):
         pts = [(TX(x * 100), TY(y * 100)) for x, y in cv[('1c', f'th{th:g}')]]
         d.line(pts, fill=col, width=lw)
-    txt_halo(d, TX(57.4), TY(28.6), THETA + ' = 0.4', 6.3, (150, 160, 172), anchor='ls')
-    txt_halo(d, TX(57.4), TY(37.5), THETA + ' = 0.5', 6.3, BLUE, anchor='ls')
-    txt_halo(d, TX(57.4), TY(47.4), THETA + ' = 0.6', 6.3, (120, 140, 168), anchor='ls')
+    # 三个曲线末端标签原基线分别落在 28.6/37.5/47.4，文字跨越 30/40/50 网格线；
+    # 统一抬到各自网格线上方，避免"骑线"（文字高 3.6 单位，故基线取 30.2/40.2/50.0）
+    txt_halo(d, TX(57.4), TY(30.2), THETA + ' = 0.4', 6.3, (150, 160, 172), anchor='ls')
+    txt_halo(d, TX(57.4), TY(40.2), THETA + ' = 0.5', 6.3, BLUE, anchor='ls')
+    txt_halo(d, TX(57.4), TY(50.0), THETA + ' = 0.6', 6.3, (120, 140, 168), anchor='ls')
 
     # 基准点：theta=0.5, rho=0.3 -> 23.1%
     xx, yy = TX(30), TY(23.1)
@@ -356,7 +409,7 @@ def main():
     _waf = sub_text(d, TX(xstar) + 10, y0 + 34, 'A', 'F', 6.4, RED, halo=PALE_O)
     txt_halo(d, TX(xstar) + 12 + _waf, y0 + 34, '= 1', 6.4, RED, anchor='ls', halo=PALE_O)
 
-    p = os.path.join(HERE, 'Fig1_可及性判据.png')
+    p = os.path.join(HERE, 'Fig1.png')
     img.save(p, dpi=(DPI, DPI))
     print('saved', p, img.size)
     if os.environ.get('FIGCHECK'):
