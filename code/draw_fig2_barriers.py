@@ -340,7 +340,7 @@ def main():
         xx = LX(t)
         d.line([(xx, Y1), (xx, Y1 + 8)], fill=INK, width=1.6)
         d.text((xx, Y1 + 20), f'{t:g}×', font=f(7.2), fill=INK, anchor='ma')
-    d.text(((X0 + X1) / 2, Y1 + 64), 'fold change relative to the cohort median',
+    d.text(((X0 + X1) / 2, Y1 + 64), 'fold change relative to the reference channel',
            font=f(7.5), fill=INK, anchor='ma')
     # 1.0 参考线 + 左边界
     d.line([(LX(1), Y0), (LX(1), Y1)], fill=(170, 178, 188), width=1.4)
@@ -359,7 +359,7 @@ def main():
 
     # ================= 2d =================
     px = L + colw + gutter
-    title(px + int(0.95 * CM), row_top[1], 'd', 'a small but detectable effect')
+    title(px + int(0.95 * CM), row_top[1], 'd', 'a small difference, not established')
     box = (px + int(0.95 * CM), row_top[1] + int(0.55 * CM), px + colw, row_top[1] + int(0.55 * CM) + hgt)
     grp = [('MSS', [fl(r['TECR']) for r in rows if r['MSI'] == 'MSS' and fl(r['TECR']) is not None]),
            ('MSI-H', [fl(r['TECR']) for r in rows if r['MSI'] == 'MSI-H' and fl(r['TECR']) is not None])]
