@@ -118,10 +118,6 @@ def gamma_min(N_total, alpha, power=0.80, t_half=None):
     z_a = norm_ppf(1 - alpha / 2)
     z_b = norm_ppf(power)
 
-    def pw(g):
-        se = se_gamma(pts, g)
-        return 1 - norm_ppf(0 if False else 0.5) if False else None  # placeholder
-
     # power ≈ Φ(g/SE − z_a)；求 g 使 = power
     lo, hi = 1e-4, 6.0
     for _ in range(60):
