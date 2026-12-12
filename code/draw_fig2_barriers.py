@@ -7,7 +7,7 @@
 3. 2c 改横向点区间图（原箱线图须线过长把其余三组压扁，是"互相干扰"的主因）
 4. 去掉重复标注（2c 的四个倍数标签 + 1.0x 灰线；2d 的重复说明句）
 
-输出：Fig2_四重障碍诊断.png（17 cm 宽，300 dpi）
+输出：Fig2.png（17 cm 宽，300 dpi）
 """
 import csv, math, os
 from PIL import Image, ImageDraw, ImageFont
@@ -29,8 +29,20 @@ CM = DPI / 2.54
 W = int(17.0 * CM)
 H = int(13.1 * CM)
 
-FONT = r'C:\Windows\Fonts\segoeui.ttf'
-FONTB = r'C:\Windows\Fonts\segoeuib.ttf'
+_FONT_CANDIDATES = (
+    (r'C:\Windows\Fonts\segoeui.ttf', r'C:\Windows\Fonts\segoeuib.ttf'),
+    ('/System/Library/Fonts/Supplemental/Arial.ttf', '/System/Library/Fonts/Supplemental/Arial Bold.ttf'),
+    ('/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf', '/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf'),
+)
+
+
+def _font_pair():
+    for reg, bold in _FONT_CANDIDATES:
+        if os.path.exists(reg) and os.path.exists(bold):
+            return reg, bold
+    return None, None
+
+FONT, FONTB = _font_pair()
 
 INK = (32, 38, 48)        # 主文字
 MUTE = (120, 130, 142)    # 次要文字
@@ -42,7 +54,10 @@ RED = (184, 50, 50)
 
 
 def f(pt, bold=False):
-    return ImageFont.truetype(FONTB if bold else FONT, int(round(pt * DPI / 72)))
+    p = FONTB if bold else FONT
+    if p is None:
+        return ImageFont.load_default()
+    return ImageFont.truetype(p, int(round(pt * DPI / 72)))
 
 
 # ---------- 文字-图形冲突探针（FIGCHECK=1 时启用）----------
@@ -267,8 +282,12 @@ def main():
     hgt = int(3.70 * CM)
 
     def title(x, y, letter, text):
-        d.text((x, y), letter, font=f(11, True), fill=INK)
-        d.text((x + 42, y + 3), text, font=f(8.5, True), fill=INK)
+        """面板字母与标题：同一基线（原版按 ascender 对齐再 +3 致基线不齐）、间距按字母实宽恒定"""
+        fl, ft = f(11, True), f(8.5, True)
+        base = y + ft.getmetrics()[0]
+        d.text((x, base), letter, font=fl, fill=INK, anchor='ls')
+        wl = d.d.textlength(letter, font=fl)
+        d.text((x + wl + 10, base), text, font=ft, fill=INK, anchor='ls')
 
     # ================= 2a =================
     px, py = L, row_top[0]
@@ -384,13 +403,17 @@ def main():
         d.line([(cx, Y1), (cx, Y1 + 8)], fill=INK, width=1.6)
         d.text((cx, Y1 + 20), name, font=f(7.5, True), fill=INK, anchor='ma')
     e2, om2, fv, pv, dv, nn = group_stats(grp[0][1], grp[1][1])
-    d.text((X1 - 12, Y0 + 22), f'η² = {e2:.3f}', font=f(8.2, True), fill=INK, anchor='ra')
-    d.text((X1 - 12, Y0 + 64), f'p = {pv:.3f}, d = {dv:.2f}'.replace('-', '−') + f', n = {nn}',
-           font=f(6.8), fill=MUTE, anchor='ra')
+    # 两行统计加白色底衬：y = 1 的网格线原本从第二行文字中穿过
+    _lab2 = f'p = {pv:.3f}, d = {dv:.2f}'.replace('-', '−') + f', n = {nn}'
+    for _t, _yy, _ft, _fc in ((f'η² = {e2:.3f}', Y0 + 22, f(8.2, True), INK),
+                              (_lab2, Y0 + 64, f(6.8), MUTE)):
+        _bb = d.d.textbbox((X1 - 12, _yy), _t, font=_ft, anchor='ra')
+        d.rectangle([_bb[0] - 8, _bb[1] - 5, X1 + 2, _bb[3] + 5], fill=(255, 255, 255))
+        d.text((X1 - 12, _yy), _t, font=_ft, fill=_fc, anchor='ra')
     print(f'  2d: eta2={e2:.4f} omega2={om2:.4f} F={fv:.3f} p={pv:.4f} d={dv:+.3f} n={nn}')
     d.text(((X0 + X1) / 2, Y1 + 64), 'TECR protein (log₂)', font=f(7.5), fill=INK, anchor='ma')
 
-    p = os.path.join(HERE, 'Fig2_四重障碍诊断.png')
+    p = os.path.join(HERE, 'Fig2.png')
     img.save(p, dpi=(DPI, DPI))
     print('saved', p, img.size)
     if os.environ.get('FIGCHECK'):
