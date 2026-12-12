@@ -25,8 +25,20 @@ CM = DPI / 2.54
 W = int(17.0 * CM)
 H = int(11.6 * CM)
 
-FONT = r'C:\Windows\Fonts\segoeui.ttf'
-FONTB = r'C:\Windows\Fonts\segoeuib.ttf'
+_FONT_CANDIDATES = (
+    (r'C:\Windows\Fonts\segoeui.ttf', r'C:\Windows\Fonts\segoeuib.ttf'),
+    ('/System/Library/Fonts/Supplemental/Arial.ttf', '/System/Library/Fonts/Supplemental/Arial Bold.ttf'),
+    ('/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf', '/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf'),
+)
+
+
+def _font_pair():
+    for reg, bold in _FONT_CANDIDATES:
+        if os.path.exists(reg) and os.path.exists(bold):
+            return reg, bold
+    return None, None
+
+FONT, FONTB = _font_pair()
 INK = (32, 38, 48)
 MUTE = (120, 130, 142)
 RULE = (228, 232, 238)
@@ -89,7 +101,27 @@ def _report():
 
 
 def f(pt, bold=False):
-    return ImageFont.truetype(FONTB if bold else FONT, int(round(pt * DPI / 72)))
+    p = FONTB if bold else FONT
+    if p is None:
+        return ImageFont.load_default()
+    return ImageFont.truetype(p, int(round(pt * DPI / 72)))
+
+
+
+
+def _draw_hat(dr, bb, fill, lw):
+    """在文字 bbox 正上方居中画帽。
+
+    Pillow 无 raqm 时，组合符 U+0302 按零前进宽度画在基字右缘之外（外观=浮帽），
+    故不直接用 'T\\u0302'，改为自绘两段线段，位置由 bbox 决定。
+    """
+    cx = (bb[0] + bb[2]) / 2.0
+    w = max(4.0, float(bb[2] - bb[0]))
+    hw = w * 0.30
+    hh = hw * 0.95
+    top = bb[1] - hh - max(1.0, w * 0.05)
+    dr.line([(cx - hw, top + hh), (cx, top)], fill=fill, width=lw)
+    dr.line([(cx, top), (cx + hw, top + hh)], fill=fill, width=lw)
 
 
 class Sheet:
@@ -122,6 +154,21 @@ class Sheet:
         if halo is not None:
             self.d.rectangle([bb[0] - pad, bb[1] - pad, bb[2] + pad, bb[3] + pad], fill=halo)
         self.d.text((xi, yi), s, font=font, fill=fill, anchor=anchor)
+
+
+    def hat(self, x, y, s, fs, fill, anchor='ls', bold=False):
+        """画基字 s 并在其正上方居中加自绘帽；返回宽度。"""
+        ft = f(fs, bold)
+        xi, yi = int(round(x)), int(round(y))
+        bb = self.d.textbbox((xi, yi), s, font=ft, anchor=anchor)
+        if os.environ.get('FIGCHECK'):
+            _TEXTBOXES.append((str(s) + '+HAT', bb))
+            r = _probe(self.img, bb, s)
+            if r > 0.02:
+                _CONFLICTS.append((r, str(s) + '+HAT', bb))
+        self.d.text((xi, yi), s, font=ft, fill=fill, anchor=anchor)
+        _draw_hat(self.d, bb, fill, max(1, int(round(fs * DPI / 72 * 0.09))))
+        return self.d.textlength(s, font=ft)
 
     def sub(self, x, y, base, subs, fs, fill, halo=None, pad=3):
         """base + 小一号下标，左对齐于 x，返回总宽"""
@@ -185,7 +232,7 @@ def axes(sh, box, xr, yr, xt, yt, xlab, fs=7.0):
         sh.t(xx, y1 + 22 + fs * DPI / 72 * 0.72, f'{t:g}', f(fs), INK, anchor='ms')
     sh.line([(x0, y1), (x1, y1)], fill=INK, width=1.6)
     sh.line([(x0, y0), (x0, y1)], fill=INK, width=1.6)
-    sh.t((x0 + x1) / 2, y1 + 68, xlab, f(fs + 0.3), INK, anchor='ms')
+    sh.t((x0 + x1) / 2, y1 + 82, xlab, f(fs + 0.3), INK, anchor='ms')
     return x0, y0, x1, y1, TX, TY
 
 
@@ -206,11 +253,14 @@ def main():
     colw = (W - L - 2 * lab - gap - int(0.40 * CM)) / 2
     top1 = int(1.72 * CM)
     hgt = int(3.12 * CM)
-    top2 = int(6.55 * CM)
+    top2 = int(6.68 * CM)
 
     def title(x, y, letter, text):
-        sh.t(x, y, letter, f(10.5, True), INK, anchor='ls')
-        sh.t(x + 36, y, text, f(7.8, True), INK, anchor='ls')
+        """面板字母与标题：间距按字母实宽恒定（原版固定 36px，实为 9–15px 跳动）"""
+        fl, ft = f(10.5, True), f(7.8, True)
+        sh.t(x, y, letter, fl, INK, anchor='ls')
+        wl = sh.d.textlength(letter, font=fl)
+        sh.t(x + wl + 10, y, text, ft, INK, anchor='ls')
 
     # ================= a =================
     px = L + lab
@@ -224,8 +274,9 @@ def main():
     sh.line(pts, fill=BLUE, width=2.2)
     sh.line([(x0 + 3, TY(0.05)), (x1 - 3, TY(0.05))], fill=(158, 166, 178), width=1.1)
     sh.t(x1 - 8, TY(0.05) - 10, 'no-alkyne control', f(6.3), MUTE, anchor='rs')
-    sh.t(TX(20), TY(0.95), 'usable window', f(6.5), AMBER, anchor='ms')
-    sh.t(x0 + 10, TY(0.23), GEQ + ' 5' + TIMES + ' over control', f(6.6), INK, anchor='ls')
+    sh.t(TX(20), TY(0.42), 'usable window', f(6.5), AMBER, anchor='ms')
+    # 原 TY(0.90) 时文字顶距轴顶仅 5px（贴顶），下移到 0.86 使上距 20px、下距曲线 77px
+    sh.t(x0 + 10, TY(0.86), GEQ + ' 5' + TIMES + ' over control', f(6.6), INK, anchor='ls')
 
     # ================= b =================
     px = L + lab + colw + gap + lab
@@ -275,9 +326,10 @@ def main():
 
     sh.line([(x0 + 3, TY(23.08)), (x1 - 3, TY(23.08))], fill=RED, width=1.2)
     sh.t(x0 + 10, TY(23.08) - 12, F0 + '* = 23.1%', f(6.6, True), RED, anchor='ls', halo=WHITE)
-    sh.t(x0 + 10, TY(0.9), 'detection limit', f(6.2), MUTE, anchor='ls')
     sh.line([(x0 + 3, TY(1.0)), (x1 - 3, TY(1.0))], fill=(190, 196, 204), width=1.0)
-    sh.t(x1 - 6, y1 - 12, 'schematic', f(6.0), GREY, anchor='rs')
+    # 两个标签都抬到 detection-limit 线之上（原基线几乎与线同高，灰线从字中穿过）
+    sh.t(x0 + 10, TY(1.8), 'detection limit', f(6.2), MUTE, anchor='ls')
+    sh.t(x1 - 6, y1 - 20, 'schematic', f(6.0), GREY, anchor='rs')
 
     # ================= d =================
     px = L + lab + colw + gap + lab
@@ -288,7 +340,7 @@ def main():
 
     fsl = 7.2
     lh = int(fsl * DPI / 72 * 1.44)
-    yy = d_top + int(0.40 * CM)
+    yy = d_top + int(0.48 * CM)
 
     sh.formula(px + 22, yy, [
         ('A  =  ', None),
@@ -298,25 +350,28 @@ def main():
         (' ' + MIDDOT + ' ' + THETA + ')', None),
     ], fsl, INK)
 
-    yy += int(lh * 0.92)
+    yy += int(lh * 0.96)
     sh.t(px + 22, yy, ARROW + ' the per-sample total cancels', f(6.8), MUTE, anchor='ls')
 
-    yy += int(lh * 1.12)
+    yy += int(lh * 1.24)
     sh.t(px + 22, yy, 'i   absolute P, plus one median total', f(6.8, True), BLUE, anchor='ls')
-    yy += int(lh * 0.80)
+    yy += int(lh * 0.84)
     sh.t(px + 40, yy, 'sufficient, and the cheapest route', f(6.3), MUTE, anchor='ls')
 
-    yy += int(lh * 0.98)
+    yy += int(lh * 1.28)
     sh.t(px + 22, yy, 'ii  palmitoylated and total, one lysate', f(6.8, True), BLUE, anchor='ls')
-    yy += int(lh * 0.80)
-    sh.t(px + 40, yy, f'also yields {F0} and {THAT}', f(6.3), MUTE, anchor='ls')
+    yy += int(lh * 0.84)
+    _pre = f'also yields {F0} and '
+    sh.t(px + 40, yy, _pre, f(6.3), MUTE, anchor='ls')
+    sh.hat(px + 40 + sh.d.textlength(_pre, font=f(6.3)), yy, 'T', 6.3, MUTE)
 
-    yy += int(lh * 0.98)
+
+    yy += int(lh * 1.28)
     sh.t(px + 22, yy, '\u00d7   band ratio only', f(6.8, True), RED, anchor='ls')
-    yy += int(lh * 0.80)
+    yy += int(lh * 0.84)
     sh.t(px + 40, yy, 'discards the total that ii multiplies by', f(6.3), MUTE, anchor='ls')
 
-    p = os.path.join(HERE, 'Fig4_湿侧锚定.png')
+    p = os.path.join(HERE, 'Fig4.png')
     img.save(p, dpi=(DPI, DPI))
     print('saved', p, img.size)
     if os.environ.get('FIGCHECK'):
