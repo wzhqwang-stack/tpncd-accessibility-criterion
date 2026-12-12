@@ -28,8 +28,20 @@ CM = DPI / 2.54
 W = int(17.0 * CM)
 H = int(11.9 * CM)
 
-FONT = r'C:\Windows\Fonts\segoeui.ttf'
-FONTB = r'C:\Windows\Fonts\segoeuib.ttf'
+_FONT_CANDIDATES = (
+    (r'C:\Windows\Fonts\segoeui.ttf', r'C:\Windows\Fonts\segoeuib.ttf'),
+    ('/System/Library/Fonts/Supplemental/Arial.ttf', '/System/Library/Fonts/Supplemental/Arial Bold.ttf'),
+    ('/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf', '/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf'),
+)
+
+
+def _font_pair():
+    for reg, bold in _FONT_CANDIDATES:
+        if os.path.exists(reg) and os.path.exists(bold):
+            return reg, bold
+    return None, None
+
+FONT, FONTB = _font_pair()
 INK = (32, 38, 48)
 MUTE = (120, 130, 142)
 RULE = (228, 232, 238)
@@ -47,7 +59,10 @@ GAMMA, THETA, RHO, ETA2, THAT, F0, TIMES, MINUS, ARROW = (
 
 
 def f(pt, bold=False):
-    return ImageFont.truetype(FONTB if bold else FONT, int(round(pt * DPI / 72)))
+    p = FONTB if bold else FONT
+    if p is None:
+        return ImageFont.load_default()
+    return ImageFont.truetype(p, int(round(pt * DPI / 72)))
 
 
 # ---------- 文字-图形冲突探针（FIGCHECK=1 时启用）----------
@@ -105,6 +120,22 @@ def _report():
         print('  FIGCHECK: 通过（无压图形、无文字重叠）')
 
 
+
+def _draw_hat(dr, bb, fill, lw):
+    """在文字 bbox 正上方居中画帽。
+
+    Pillow 无 raqm 时，组合符 U+0302 按零前进宽度画在基字右缘之外（外观=浮帽），
+    故不直接写 'T\\u0302'，改为自绘两段线段，位置由 bbox 决定。
+    """
+    cx = (bb[0] + bb[2]) / 2.0
+    w = max(4.0, float(bb[2] - bb[0]))
+    hw = w * 0.30
+    hh = hw * 0.95
+    top = bb[1] - hh - max(1.0, w * 0.05)
+    dr.line([(cx - hw, top + hh), (cx, top)], fill=fill, width=lw)
+    dr.line([(cx, top), (cx + hw, top + hh)], fill=fill, width=lw)
+
+
 class Sheet:
     """绘图封装：整数坐标 + 带底衬的文字（避免压线）+ 真下标"""
 
@@ -140,6 +171,21 @@ class Sheet:
             bb = self.d.textbbox((xi, yi), s, font=font, anchor=anchor)
             self.d.rectangle([bb[0] - pad, bb[1] - pad, bb[2] + pad, bb[3] + pad], fill=halo)
         self.d.text((xi, yi), s, font=font, fill=fill, anchor=anchor)
+
+
+    def hat(self, x, y, s, fs, fill, anchor='ls', bold=False):
+        """画基字 s 并在其正上方居中加自绘帽；返回宽度。"""
+        ft = f(fs, bold)
+        xi, yi = int(round(x)), int(round(y))
+        bb = self.d.textbbox((xi, yi), s, font=ft, anchor=anchor)
+        if os.environ.get('FIGCHECK'):
+            _TEXTBOXES.append((str(s) + '+HAT', bb))
+            r = _probe(self.img, bb, s)
+            if r > 0.02:
+                _CONFLICTS.append((r, str(s) + '+HAT', bb))
+        self.d.text((xi, yi), s, font=ft, fill=fill, anchor=anchor)
+        _draw_hat(self.d, bb, fill, max(1, int(round(fs * DPI / 72 * 0.09))))
+        return self.d.textlength(s, font=ft)
 
     def sub(self, x, y, base, sub_s, fs, fill, anchor='l', halo=None, pad=3):
         """基线对齐的真下标：base + 小一号下移的 sub_s。返回总宽。"""
@@ -222,7 +268,7 @@ def axes(sh, box, xr, yr, xt, yt, xlab, fs=7.0, xlog=False):
         sh.t(xx, y1 + 22 + fs * DPI / 72 * 0.72, f'{t:g}', f(fs), INK, anchor='ms')
     sh.line([(x0, y1), (x1, y1)], fill=INK, width=1.6)
     sh.line([(x0, y0), (x0, y1)], fill=INK, width=1.6)
-    sh.t((x0 + x1) / 2, y1 + 68, xlab, f(fs + 0.3), INK, anchor='ms')
+    sh.t((x0 + x1) / 2, y1 + 82, xlab, f(fs + 0.3), INK, anchor='ms')
     return x0, y0, x1, y1, TX, TY
 
 
@@ -246,8 +292,11 @@ def main():
     top2 = int(6.72 * CM)
 
     def title(x, y, letter, text):
-        sh.t(x, y, letter, f(10.5, True), INK, anchor='ls')
-        sh.t(x + 36, y, text, f(7.8, True), INK, anchor='ls')
+        """面板字母与标题：间距按字母实宽恒定（原版固定 36px，实为 9–15px 跳动）"""
+        fl, ft = f(10.5, True), f(7.8, True)
+        sh.t(x, y, letter, fl, INK, anchor='ls')
+        wl = sh.d.textlength(letter, font=fl)
+        sh.t(x + wl + 10, y, text, ft, INK, anchor='ls')
 
     # ================= a =================
     px = L + lab
@@ -297,8 +346,9 @@ def main():
         sh.line(pts, fill=col, width=2.3 if rho == 0.5 else 1.5)
 
     # 标签放在曲线末端（f0 = 45%）右侧的延长线上，与各自曲线同高
-    sh.t(TX(46.2), TY(1.0), f'{RHO} = 0', f(6.6), MUTE, anchor='ls')
-    sh.t(TX(46.2), TY(0.621), f'{RHO} = 0.5', f(6.6), MUTE, anchor='ls')
+    # 标签基线原与 y=1 网格线重合，上移 8px 让其浮在线上
+    sh.t(TX(46.2), TY(1.0) - 8, f'{RHO} = 0', f(6.6), MUTE, anchor='ls')
+    sh.t(TX(46.2), TY(0.621) - 8, f'{RHO} = 0.5', f(6.6), MUTE, anchor='ls')
 
     # ================= c =================
     px = L + lab
@@ -313,8 +363,8 @@ def main():
     sh.line(pts, fill=BLUE, width=2.3)
     sh.line([(TX(23.08), y0), (TX(23.08), y1)], fill=RED, width=1.2)
 
-    # 色块标签放色块底部：曲线在此区间已升到 10% 以上，底部 0-4 是空的
-    sh.t(TX(15) + 7, TY(4.5), f'plausible {F0}', f(6.4), AMBER, anchor='ls', halo=FAINT)
+    # 色块标签放色块上部：底部 0-5 区间实际有上升段曲线（x=15-18 从 4 升到 15），原位置会被曲线穿过
+    sh.t(TX(15) + 7, TY(74), f'plausible {F0}', f(6.4), AMBER, anchor='ls', halo=FAINT)
 
     # 峰值点 + 峰顶正上方标注（y 域留到 88，上方有 21 单位空白）
     sh.dot(TX(23.0), TY(49), 3.5, BLUE)
@@ -338,34 +388,43 @@ def main():
         ('', INK, False, 0),
         ('i   no sample size locates', INK, False, 0),
         (f'    A_F = 1 while {F0}, {THETA}* stay unknown.', MUTE, False, 0),
-        ('ii   even then, ' + GAMMA + ' = 0.5 needs', INK, False, 0),
+        ('ii   even then, ' + GAMMA + ' = 0.5 needs', INK, False, 1.52),
         ('    N ' + '\u2248' + ' 1,426; largest design 96.', MUTE, False, 0),
-        ('iii  ' + THETA + '* spans ~10' + TIMES + ' with ' + RHO + ';', INK, False, 0),
+        ('iii  ' + THETA + '* spans ~10' + TIMES + ' with ' + RHO + ';', INK, False, 1.52),
         ('    the discordant fraction moves', MUTE, False, 0),
         (f'    0% to 49% with assumed {F0}.', MUTE, False, 0),
         ('', INK, False, 0),
-        (f'{ARROW} measure {F0} and {THAT} in one lysate', AMBER, True, 0),
+        (f'{ARROW} measure {F0} and \x01 in one lysate', AMBER, True, 0),
         ('    before any verdict is claimed.', AMBER, True, 0),
     ]
     n_blank = sum(1 for t, *_ in lines if not t)
-    total_h = (len(lines) - n_blank) * lh + n_blank * int(lh * 0.62)
+    total_h = sum(int(lh * (e if e > 1 else 1)) for t, _, _, e in lines if t) + n_blank * int(lh * 0.62)
     yv = d_top + (d_h - total_h) // 2 + fs_d * DPI / 72 * 0.85
-    for txt_s, col, bold, _ in lines:
+    for txt_s, col, bold, _ex in lines:
         if not txt_s:
             yv += int(lh * 0.62)
             continue
+        if _ex > 1:
+            yv += int(lh * (_ex - 1))
         if txt_s.startswith('    A_F = 1'):
-            x_cur = px + 22
+            x_cur = px + 44
             sh.t(x_cur, yv, '    ', f(fs_d, bold), col, anchor='ls')
             w0 = sh.d.textlength('    ', font=f(fs_d, bold))
             w_af = sh.af(x_cur + w0, yv, fs_d, col, anchor='l')
             sh.t(x_cur + w0 + w_af + 3, yv, f'= 1 while {F0}, {THETA}* stay unknown.',
                  f(fs_d, bold), col, anchor='ls')
+        elif '\x01' in txt_s:
+            _a, _b2 = txt_s.split('\x01', 1)
+            _xc = px + 44
+            sh.t(_xc, yv, _a, f(fs_d, bold), col, anchor='ls')
+            _xc += sh.d.textlength(_a, font=f(fs_d, bold))
+            _xc += sh.hat(_xc, yv, 'T', fs_d, col, bold=bold)
+            sh.t(_xc, yv, _b2, f(fs_d, bold), col, anchor='ls')
         else:
-            sh.t(px + 22, yv, txt_s, f(fs_d, bold), col, anchor='ls')
+            sh.t(px + 44, yv, txt_s, f(fs_d, bold), col, anchor='ls')
         yv += lh
 
-    p = os.path.join(HERE, 'Fig3_可识别性边界.png')
+    p = os.path.join(HERE, 'Fig3.png')
     img.save(p, dpi=(DPI, DPI))
     print('saved', p, img.size)
     print(f'a: N=96 -> {GAMMA}min = {g96:.2f}; {GAMMA}=0.5 -> N* = {n_star:.0f} (log-interp; compute 连续反解 1426)')
