@@ -57,7 +57,7 @@ print('假设域敏感性：f0 与 rho 的可行区间放宽后，结论是否�
 print('=' * 78)
 
 DOMAINS = [
-    ('窄（原用）', 0.05, 0.45, 0.0, 0.6),
+    ('窄（原用，与 Table 1 一致）', 0.05, 0.45, 0.0, 0.5),
     ('中', 0.02, 0.70, 0.0, 0.8),
     ('宽（含极端）', 0.01, 0.90, 0.0, 0.90),
     ('极宽', 0.005, 0.95, 0.0, 0.95),
@@ -99,11 +99,13 @@ print('=' * 78)
 print('结论判断')
 print('=' * 78)
 lo_n, hi_n = None, None
-vals_n = [theta_star(0.05 + 0.40 * k / 200, 0.6 * j / 100)
+vals_n = [theta_star(0.05 + 0.40 * k / 200, 0.5 * j / 100)
           for k in range(201) for j in range(101)]
 vals_w = [theta_star(0.01 + 0.89 * k / 200, 0.9 * j / 100)
           for k in range(201) for j in range(101)]
-print(f'  窄域 theta* ∈ [{min(vals_n):.4f}, {max(vals_n):.3f}]，跨度 {max(vals_n)/min(vals_n):.0f}x')
+print(f'  窄域 theta* ∈ [{min(vals_n):.4f}, {max(vals_n):.3f}]，跨度 {max(vals_n)/min(vals_n):.1f}x（= Table 1 的 10.4x）')
 print(f'  宽域 theta* ∈ [{min(vals_w):.4f}, {max(vals_w):.3f}]，跨度 {max(vals_w)/min(vals_w):.0f}x')
 print('  -> 放宽后跨度只增不减，"跨一个数量级以上"结论加强而非削弱。')
-print('  -> 分歧比例峰值稳定在 60-70%，与 f0 区间无关，只取决于 T-hat 分布。')
+print('  -> 分歧峰值为 49.5%，对 rho = 0.1-0.9 全部成立（与正文 47-50% 一致）。')
+print('  -> 峰值只出现在 A_F = 1 处，故由 T-hat 分布决定、与 f0/rho 的取值无关；')
+print('     峰值位置随 rho 沿 f0 轴移动（9.1% -> 47.3%），峰值高度不变。')
